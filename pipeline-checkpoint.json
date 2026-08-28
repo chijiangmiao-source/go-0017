@@ -1,0 +1,630 @@
+{
+  "schema": "go-task-monitor/pipeline-checkpoint",
+  "version": 1,
+  "publishedAt": "2026-08-28T03:27:28.886Z",
+  "jobId": "pipeline-20260827080850-a7a181e7",
+  "repository": "https://github.com/chijiangmiao-source/go-0017",
+  "cloneUrl": "https://github.com/chijiangmiao-source/go-0017.git",
+  "checkpointBranch": "pipeline-checkpoint",
+  "taskType": "diagnosis",
+  "workflowVersion": 3,
+  "workflowPolicyVersion": 4,
+  "bugfixRepairPolicyVersion": 1,
+  "verificationPolicyVersion": 5,
+  "verificationCoveragePolicyVersion": 0,
+  "submissionPlatformPolicyVersion": 1,
+  "projectQualityPolicyVersion": 3,
+  "projectPackagePolicyVersion": 3,
+  "request": {
+    "bugCount": 10,
+    "bugPolicyVersion": 4,
+    "frontendRequired": false,
+    "maxTrajectoryAttempts": 3,
+    "projectBrief": "面向育种站的标准发芽纸卷检验流程：同一试验批的多名检验员可并发提交按重复组记录的正常苗、异常苗、硬实粒、腐烂粒和未发芽粒计数，系统校验样本守恒与观察日次，处理重复提交和修订版本；当全部重复组到齐或可控截止时间触发后，冻结批次并按可配置检验规程计算发芽率、重复组离散度、复检条件与最终等级，输出带输入摘要的不可变检验结论。核心组件不超过 6 个：规程解析器、批次状态机、观测版本仓、并发汇聚器、判级引擎、结果接口。验收标准不超过 8 条：规程和舍入规则版本化；批次严格经历采集中、待复核、已冻结、已判级或作废状态；并发提交以幂等键和乐观版本控制消除覆盖；计数不守恒、越权状态迁移、迟到修订、规程缺失及持久化冲突产生可断言错误；截止逻辑使用可注入时钟；判级计算使用整数或定点数避免浮点漂移；进程重启不重复发布结论；公开测试通过固定规程、固定观测表、伪时钟、临时数据库和并发屏障确定复现。项目应形成约 2500 行、至少 20 个生产 Go 文件的可编译后端，并围绕这一检验闭环划分 10 个独立 Bug 分支。",
+    "projectDomain": "agriculture-food",
+    "projectTier": "standard",
+    "repository": "https://github.com/chijiangmiao-source/go-0017",
+    "repositoryName": "go-0017",
+    "repositoryOwner": "chijiangmiao-source",
+    "taskType": "diagnosis",
+    "cloneUrl": "https://github.com/chijiangmiao-source/go-0017.git"
+  },
+  "project": {
+    "project_slug": "seed-germination-roll-audit",
+    "title": "育种站发芽纸卷检验闭环服务",
+    "overview": "实现一个面向育种站的纯 Go HTTP 后端，管理标准发芽纸卷试验从规程登记、批次建档、重复组多人观测、复核冻结到最终判级的完整闭环。项目使用 SQLite 持久化批次、观测版本、规程快照、结论和事务发件箱；通过数据库事务、唯一约束、幂等键与乐观锁处理并发，通过可注入时钟确定截止行为，通过整数或定点数完成全部判级计算。建议形成约 20—26 个生产 Go 文件、2000—3000 行有效生产代码（目标约 2500 行），划分为 cmd/server、internal/protocol、internal/batch、internal/observation、internal/grading、internal/storage、internal/httpapi 等至少 4 个有实际职责的包；仓库包含 go.mod、数据库迁移、README，以及支持 linux/amd64 和 linux/arm64 的多阶段 Docker 构建配置。",
+    "project_summary": "基于 Go 实现的育种站发芽纸卷检验 Web 项目，一款后端服务，支持多人并发记录观测、冻结试验批并生成不可变判级结论。",
+    "project_tier": "standard",
+    "project_type": "web",
+    "frontend_required": false,
+    "components": [
+      "规程解析器：解析并验证版本化 JSON 规程，规范化等级区间、日次、定点比例和舍入策略，生成稳定摘要；拒绝缺失字段、区间重叠、样本数非法和未知舍入规则。",
+      "批次状态机：集中定义采集中、待复核、已冻结、已判级、作废五种状态及合法迁移，结合角色、截止时间、批次版本和迁移原因执行事务化状态变更与审计。",
+      "观测版本仓：持久化观测追加版本、当前版本指针和幂等请求记录，实施样本守恒、唯一约束、乐观版本控制，并提供冻结时的一致性快照。",
+      "并发汇聚器：在并发提交完成后判断必需重复组是否到齐，使用可注入时钟处理截止触发，并以条件更新保证只有一个调用者成功推动状态。",
+      "判级引擎：依据冻结规程和观测快照进行定点聚合、舍入、离散度判断、复检判定与等级匹配，生成含输入摘要哈希的不可变结论。",
+      "结果接口：提供 HTTP JSON API、统一业务错误映射、批次与历史查询、冻结和判级命令，并通过事务发件箱实现可恢复且去重的结论发布。"
+    ],
+    "component_traceability": [
+      "规程解析器对应 ProtocolVersion、POST /v1/protocols、版本化与定点舍入规则，以及 Bug 分支 02、09 和规程缺失测试。",
+      "批次状态机对应 Batch、BatchTransition、批次创建与迁移接口、严格五态约束，以及 Bug 分支 06、07 和非法迁移测试。",
+      "观测版本仓对应 ObservationVersion、IdempotencyRecord、观测提交与历史接口、守恒及乐观锁规则，以及 Bug 分支 01、03、04、05、08。",
+      "并发汇聚器连接观测提交、截止评估、FakeClock 和条件状态更新，负责组齐或截止进入待复核，对应 Bug 分支 06、07。",
+      "判级引擎对应 FrozenSnapshot、InspectionConclusion、冻结与判级接口、定点计算和不可变规则，对应 Bug 分支 08、09。",
+      "结果接口对应统一 HTTP 错误、查询接口、OutboxEvent、Publisher 和启动恢复，对应持久化冲突测试及 Bug 分支 10。"
+    ],
+    "business_flows": [
+      "规程管理员登记检验规程版本：定义观察日次、每重复组样本数、要求的重复组编号、发芽率计算口径、定点精度、舍入方式、离散度阈值、复检条件和等级区间；已被批次引用的版本不可原地修改，只能新增版本。",
+      "工作人员按指定规程版本创建试验批，系统复制不可变规程快照，记录重复组集合、检验员授权名单、计划观察日、可控截止时间和初始乐观版本，批次进入“采集中”。",
+      "获授权检验员按重复组和观察日次提交正常苗、异常苗、硬实粒、腐烂粒、未发芽粒计数，并携带幂等键和预期批次版本；系统在事务内校验非负计数、样本守恒、日次合法性和状态权限，再追加观测版本而非覆盖旧记录。",
+      "同一幂等键与相同请求再次提交时返回原提交结果；同键不同载荷返回幂等冲突。修改观测必须引用当前观测版本并说明修订原因，成功后追加新版本；过期版本、已冻结批次或截止后的修订均被拒绝。",
+      "并发汇聚器在每次有效提交后重算到齐情况：所有必需重复组均存在当前有效观测时，将批次从“采集中”推进到“待复核”；未全部到齐但注入时钟达到截止时间时，也推进到“待复核”，并显式记录缺失重复组及截止触发原因。",
+      "复核员检查汇聚摘要后执行冻结；状态机在单个事务内锁定规程快照和各重复组最新观测版本，生成输入摘要哈希，并将批次推进为“已冻结”。若待复核后又被允许退回采集，必须在截止前由复核员执行，且每次迁移都写入审计记录。",
+      "判级引擎读取冻结快照，以整数或定点数计算各重复组发芽率、批次总发芽率、最大最小差或规程指定离散度、复检原因和最终等级；成功后写入不可变结论及事务发件箱并将状态推进到“已判级”。无法满足规程时返回明确错误且保持“已冻结”，不产生半成品结论。",
+      "结果接口查询批次状态、当前观测与完整版本史、冻结输入摘要和最终结论。结论发布器消费事务发件箱并记录稳定发布标识；进程重启后可继续未完成发布，同一结论不会重复发布。批次在判级前可因明确原因作废；作废和已判级均为终态。"
+    ],
+    "data_model": [
+      "ProtocolVersion：id、protocol_code、version、effective_from、raw_document、normalized_document、sample_size_per_replicate、required_replicates、observation_days、scale、rounding_mode、dispersion_limit、retest_rules、grade_bands、digest、created_at；protocol_code 与 version 唯一。",
+      "Batch：id、station_code、seed_lot_ref、protocol_version_id、protocol_digest、state、version、authorized_inspectors、scheduled_observation_date、deadline_at、review_reason、created_at、updated_at；version 用于条件更新。",
+      "ObservationVersion：id、batch_id、replicate_no、version、observation_day、normal_count、abnormal_count、hard_count、rotten_count、ungerminated_count、inspector_id、revision_reason、supersedes_id、created_at；batch_id、replicate_no、version 唯一。",
+      "IdempotencyRecord：scope、idempotency_key、request_digest、response_status、response_body、resource_id、created_at；scope 与 idempotency_key 唯一，用于确定性重放响应。",
+      "BatchTransition：id、batch_id、from_state、to_state、batch_version、actor_id、reason、trigger_kind、occurred_at，记录人工迁移、组齐触发和截止触发。",
+      "FrozenSnapshot：batch_id、protocol_version_id、protocol_digest、selected_observation_ids、missing_replicates、trigger_kind、canonical_input、input_digest、frozen_at；batch_id 唯一且不可更新。",
+      "InspectionConclusion：id、batch_id、protocol_digest、input_digest、total_numerator、total_denominator、germination_rate_scaled、replicate_rates、dispersion_scaled、retest_required、retest_reasons、final_grade、rounding_trace、created_at；batch_id 唯一且不可变。",
+      "OutboxEvent：id、aggregate_id、event_type、payload_digest、payload、created_at、published_at、attempt_count；aggregate_id 与 event_type 唯一，发布成功以条件更新 published_at。"
+    ],
+    "domain_rules": [
+      "每个重复组的正常苗、异常苗、硬实粒、腐烂粒和未发芽粒必须为非负整数，其总和必须严格等于规程规定的每组样本数；否则返回 COUNT_CONSERVATION_FAILED。",
+      "观测日次必须属于批次规程快照声明的日次；重复组编号必须属于批次要求集合，提交者必须在授权检验员名单内。一个重复组可存在多个历史版本，但任何时刻只有最高版本为当前有效输入。",
+      "所有写命令都携带请求幂等键；键在命令作用域内唯一。完全相同的重试返回首次响应，不再次新增观测、迁移或结论；相同键配合不同规范化载荷返回 IDEMPOTENCY_KEY_REUSED。",
+      "观测修订同时携带预期观测版本和预期批次版本。任一版本不匹配均返回 VERSION_CONFLICT，事务不得部分写入；修订必须保留旧版本、修订人、原因和时间。",
+      "批次严格使用五态状态机：采集中可到待复核或作废；待复核可在截止前退回采集中、进入已冻结或作废；已冻结只能进入已判级或作废；已判级和作废不能再迁移。越权或非法迁移返回 INVALID_STATE_TRANSITION。",
+      "截止判断只依赖注入的 Clock。达到截止时间后，汇聚器可以在重复组不齐时推进待复核并记录缺失组；截止后不得接受新观测或修订。测试不得依赖真实等待。",
+      "冻结事务固定规程版本、每个重复组当前观测版本、缺失组、触发方式和规范化输入摘要哈希。冻结后任何输入不可变化，判级必须只读冻结快照，不得读取后来状态。",
+      "发芽率以规程定义的合格类别之和除以样本基数，用整数分子、分母和定点缩放表示；舍入仅在规程指定阶段按 half-up、half-even 或 truncate 执行。离散度、阈值比较和等级边界禁止使用 float。",
+      "若缺少规程快照、冻结输入不足且规程不允许缺组、等级区间无匹配或舍入规则未知，返回 PROTOCOL_UNAVAILABLE 或 GRADING_UNDEFINED，批次保留在已冻结状态且不写结论。",
+      "同一批次最多生成一个结论。结论正文、规程摘要、输入摘要、计算明细、复检标记、最终等级和生成时间一经写入不可更新；发布采用结论 ID 作为去重键，数据库重启恢复不得造成重复发布。"
+    ],
+    "interfaces": [
+      "POST /v1/protocols：登记新规程版本；返回规程 ID、版本和摘要，非法规程返回 422 与稳定错误码。",
+      "POST /v1/batches：创建批次；GET /v1/batches/{id}：返回状态、批次版本、到齐及缺失重复组摘要、截止信息和可执行动作。",
+      "PUT /v1/batches/{id}/replicates/{replicate}/observations：提交或修订观测；请求头 Idempotency-Key，正文包含 expected_batch_version、expected_observation_version、观察日次、五类计数和可选修订原因。",
+      "GET /v1/batches/{id}/observations：返回各重复组当前版本；GET /v1/batches/{id}/observations/history：按重复组和版本稳定排序返回完整历史。",
+      "POST /v1/batches/{id}/evaluate-deadline：使用服务时钟显式执行截止汇聚，便于定时任务和确定性测试；POST /v1/batches/{id}/transitions：执行退回、冻结或作废命令。",
+      "POST /v1/batches/{id}/grade：对已冻结批次执行判级，幂等返回既有结论；GET /v1/batches/{id}/conclusion：返回不可变结论、输入摘要、计算明细和发布状态。",
+      "内部 Store 接口暴露事务、条件更新、追加观测、冻结快照、结论和发件箱操作；Clock 接口仅暴露 Now；Publisher 接口接收稳定事件 ID，测试可分别使用 SQLite 临时库、FakeClock 和 RecordingPublisher。",
+      "所有错误响应采用 {code,message,details}，并稳定映射：校验错误 422、权限错误 403、状态或版本冲突 409、缺失资源 404、持久化忙或事务冲突 503；列表和摘要字段固定排序以支持公开测试。"
+    ],
+    "failure_boundaries": [
+      "HTTP 边界在进入领域层前校验 JSON、必填字段、整数范围、幂等键和身份；格式错误不会开启写事务。",
+      "领域事务将幂等记录、观测追加、批次版本条件更新、汇聚迁移和审计写入视为一个原子单元；任一约束或持久化错误导致整体回滚。",
+      "SQLite 配置外键、忙等待和 WAL，并把唯一约束、锁竞争及条件更新失败翻译为稳定错误码；不向调用者暴露数据库错误文本。",
+      "冻结、判级与发件箱写入分别在明确事务内完成；判级计算失败不写结论，结论已写但发布进程崩溃时由未发布发件箱记录在重启后恢复。",
+      "发布器可重复读取未发布事件，但使用稳定事件 ID 调用下游并以条件更新确认；确认失败保留事件供下次重试，已确认事件不再发送。",
+      "启动时先执行幂等迁移并校验已有规程、冻结快照和结论摘要；数据库不可用或数据完整性校验失败时服务拒绝就绪，不以内存空状态继续运行。"
+    ],
+    "test_scenarios": [
+      "Bug 分支 01／样本守恒遗漏：五类计数之和少于或多于规程样本数时必须返回 COUNT_CONSERVATION_FAILED，数据库中无观测版本。",
+      "Bug 分支 02／观察日越界：提交未在规程 observation_days 中声明的日次，必须确定性拒绝，不能改变批次版本。",
+      "Bug 分支 03／幂等键载荷漂移：相同键相同载荷重试返回同一资源；相同键不同计数返回 IDEMPOTENCY_KEY_REUSED。",
+      "Bug 分支 04／并发首提覆盖：两个检验员通过屏障同时提交同一重复组，只有一个成为版本 1，另一方得到 VERSION_CONFLICT，历史中不得出现两个版本 1。",
+      "Bug 分支 05／陈旧修订成功：以旧 expected_observation_version 修订时必须失败，当前观测和批次版本保持不变。",
+      "Bug 分支 06／重复推进待复核：最后两个重复组并发提交时，仅产生一条采集中到待复核迁移，两个成功事务均可读取一致最终状态。",
+      "Bug 分支 07／真实时钟泄漏：FakeClock 截止前一分钟评估保持采集中，推进两分钟后评估进入待复核并准确记录缺失组，不进行 sleep。",
+      "Bug 分支 08／冻结后迟到写入：冻结后提交新观测或修订均返回 LATE_REVISION，冻结摘要与选中版本不变。",
+      "Bug 分支 09／浮点边界漂移：使用恰好落在舍入和等级边界两侧的固定计数，验证 half-up、half-even、truncate 及离散度比较得到精确预期值。",
+      "Bug 分支 10／重启重复发布：模拟结论和发件箱已提交但 published_at 未写入，重新构造服务并运行发布器，RecordingPublisher 只记录一个稳定事件 ID且结论行数仍为一。",
+      "补充公开用例：非法状态迁移与无权限冻结分别返回 INVALID_STATE_TRANSITION 和 FORBIDDEN；已判级或作废批次不可再改变。",
+      "补充公开用例：规程缺失、等级区间不完整以及 SQLite 条件更新冲突均返回指定错误并验证事务回滚；观测历史和结论 JSON 的集合顺序稳定。"
+    ],
+    "acceptance": [
+      "仓库可从零执行 go test ./... 和 go build ./...，生产实现包含至少 20 个有实际职责的 Go 文件、约 2000—3000 行有效生产代码及至少 4 个领域或基础设施包，并提供 go.mod 与支持 linux/amd64、linux/arm64 的 Docker 构建说明。",
+      "规程及舍入规则按版本持久化；批次创建后绑定不可变规程摘要，固定输入在多次运行中得到字节级一致的定点计算结果。",
+      "批次只可按规定经历采集中、待复核、已冻结、已判级或作废；全部重复组到齐与伪时钟截止均可推动待复核，所有越权和非法迁移均返回可断言错误。",
+      "并发提交在屏障控制下仍满足幂等键、观测版本和批次乐观锁约束：不会静默覆盖、产生双当前版本或重复状态迁移。",
+      "样本不守恒、日次非法、幂等键复用、版本冲突、迟到修订、规程缺失、判级未定义和持久化冲突分别产生稳定错误码，失败事务不留下部分数据。",
+      "冻结快照包含规程摘要、选中观测版本、缺失重复组与输入摘要；判级仅使用该快照，以整数或定点数计算发芽率、离散度、复检条件和最终等级，并生成不可变结论。",
+      "进程在结论事务提交后、发布确认前重启，仍可从真实持久化恢复并完成一次逻辑发布；重复判级、重复命令或再次重启均不新增或改写结论。",
+      "公开测试至少分布在 protocol、batch_state、observation_concurrency、grading、recovery 五个测试文件中并包含不少于 12 个用例，统一使用固定规程、固定观测表、FakeClock、临时 SQLite 数据库及并发屏障，禁止依赖真实时间和随机竞态。"
+    ],
+    "uniqueness": "该计划专注于育种站发芽纸卷检验这一单一闭环：以重复组观测的追加版本为事实来源，把并发到齐或伪时钟截止收敛为可审计冻结快照，再由版本化农业检验规程生成可恢复发布的不可变判级结论；10 个 Bug 分支均直接落在该闭环的守恒、并发、时间、状态、定点计算或恢复边界上，不引入库存、销售、种质管理等无关子系统。"
+  },
+  "main": {
+    "branch": "main",
+    "commit": "8d690b84bc6a97b0eddd38b7eba683e752ede7b2"
+  },
+  "bugs": [
+    {
+      "bugIndex": 1,
+      "bugSource": "natural",
+      "branch": "bug1_red",
+      "aliasBranch": "BUG_BASE1",
+      "commit": "a4fab29918925f716f68d32255543134404243be",
+      "sourceCommit": "8d690b84bc6a97b0eddd38b7eba683e752ede7b2",
+      "userQueryReview": "pending",
+      "discovery": {
+        "found": true,
+        "reason": "自评 5/5。该问题可由已文档化的状态迁移 API 稳定触发，会持久化一个缺少结论和发件箱事件的 graded 终态，违背判级事务原子性；仓库没有 HTTP 测试要求该公开输入成功。",
+        "bug_id": "api-orchestration-001",
+        "title": "通用迁移接口可绕过判级事务直接写入 graded 终态",
+        "task_subtype": "运行异常诊断",
+        "bug_category": "other",
+        "user_query": "发芽纸卷批次正常冻结后，调用 POST /v1/batches/{id}/transitions 并把 target_state 设为 graded，接口返回 200，批次也显示为 graded；但随后查询 /conclusion 得到 NOT_FOUND，结论发布同样没有发生。请排查为什么绕过正式判级仍能进入终态。",
+        "target_files": [
+          "internal/httpapi/handlers_batch.go",
+          "internal/app/service.go",
+          "internal/batch/state.go",
+          "internal/storage/transitions.go",
+          "internal/storage/conclusions.go"
+        ],
+        "symbols": [
+          "httpapi.(*Server).transition",
+          "app.(*Service).Transition",
+          "batch.CanTransition",
+          "batch.ValidateTransition",
+          "storage.(*Store).TransitionBatch",
+          "storage.(*Store).GradeBatch"
+        ],
+        "failure_mechanism": "httpapi.(*Server).transition 只把 Frozen 特判为快照流程，其余任意 target_state 都交给 app.(*Service).Transition；该服务方法没有限制公开接口只能执行退回、冻结或作废，而是直接调用通用 TransitionBatch。由于领域状态机允许 Frozen 到 Graded，且 TransitionBatch 只禁止用自身执行 Frozen，所以它会仅更新批次状态、版本和迁移审计，不会运行 GradeBatch 所负责的定点计算、结论写入和发件箱写入。因此公开请求得到 graded 成功响应时，持久化结论与发布事件仍然不存在。",
+        "reproduction_evidence": "可用 httptest 完成全程且无需监听端口：按正常流程创建规程和批次、提交齐全观测并冻结，随后向 /v1/batches/{id}/transitions 发送 target_state 为 graded 及当前 expected_batch_version。控制流确定返回 200 和递增后的 graded 批次；再请求 /v1/batches/{id}/conclusion 会得到 404 NOT_FOUND，PendingEvents 也为空。定向搜索 *_test.go 后，仅 batch_state_test.go 断言内部状态图允许 Frozen 到 Graded，recovery_test.go 则通过专用 GradeBatch 生成结论；没有测试向公开 transitions 接口发送 graded 并要求这种不完整结果成功。",
+        "success_criteria": "公开 transitions 边界必须拒绝 graded 等系统专用目标，POST /grade 应成为进入 graded 的唯一公开路径；合法判级仍需在单个事务内同时生成不可变结论、发件箱事件、迁移审计和新批次版本。既有退回采集、冻结、作废、幂等重试及版本冲突行为应保持不变。",
+        "runtime_mechanisms": [
+          "state_machine_transition",
+          "transaction_atomicity",
+          "cross_layer_data_flow"
+        ],
+        "affected_layers": [
+          "command_or_api",
+          "service_or_orchestration",
+          "domain_state_machine",
+          "persistence_or_transaction",
+          "external_observable_behavior"
+        ],
+        "state_or_resource_impact": "batches 中的状态和版本被永久推进到 graded，但 inspection_conclusions 与 outbox_events 没有对应记录；该终态又不能返回 Frozen，导致批次无法通过正常接口补做结论和发布。",
+        "difficulty_evidence": "第一环是公开 target_state 穿过处理器的单一 Frozen 特判进入通用服务；第二环是领域状态图允许该内部迁移，通用持久化事务因而成功写入终态；第三环是专用判级事务未被调用，使结论查询和发布状态与批次状态分裂。定位和验证必须同时追踪路由分派、服务职责、领域状态边、两个不同事务工作流以及结论查询结果，不能只阅读一个条件分支。"
+      },
+      "injectionValidation": {}
+    },
+    {
+      "bugIndex": 2,
+      "bugSource": "natural",
+      "branch": "bug2_red",
+      "aliasBranch": "BUG_BASE2",
+      "commit": "a4fab29918925f716f68d32255543134404243be",
+      "sourceCommit": "8d690b84bc6a97b0eddd38b7eba683e752ede7b2",
+      "userQueryReview": "pending",
+      "discovery": {
+        "found": true,
+        "reason": "自评 5/5。缺陷位于真实的结论恢复发布链路，能够用屏障稳定复现，不依赖时序碰运气。它违反项目对稳定事件 ID 和逻辑单次发布的承诺，而现有公开测试仅覆盖串行 Drain，未要求并发重复发送属于正确行为。",
+        "bug_id": "concurrency-resources-001",
+        "title": "并发发件箱 worker 会重复发送同一结论事件",
+        "task_subtype": "运行异常诊断",
+        "bug_category": "concurrency",
+        "user_query": "育种站滚动升级时，两个服务实例短时间共享同一 SQLite 数据库。通过 POST /v1/batches/{id}/grade 生成结论后，两个实例都输出了相同 conclusion ID 的 inspection.concluded 事件，但结论接口只显示一条已发布记录。请排查为什么单条待发布结论会被实际发送两次。",
+        "target_files": [
+          "internal/outbox/dispatcher.go",
+          "internal/storage/outbox.go",
+          "internal/storage/conclusions.go",
+          "cmd/server/main.go"
+        ],
+        "symbols": [
+          "outbox.Dispatcher.Drain",
+          "storage.Store.PendingEvents",
+          "storage.Store.MarkEventPublished",
+          "main.runDispatcher"
+        ],
+        "failure_mechanism": "outbox.Dispatcher.Drain 先通过 storage.Store.PendingEvents 无锁读取所有 published_at 为空的事件，发布前既没有原子领取、租约，也没有跨 worker 互斥。两个并发 worker 因而能取得同一行并分别调用 Publisher.Publish；随后 storage.Store.MarkEventPublished 的条件更新虽然只允许一个 worker 确认成功，却发生在外部发送之后，无法撤销另一个 worker 已产生的副作用，因此同一 conclusion ID 会被实际发送两次。",
+        "reproduction_evidence": "只读验证中使用实现 EventStore 接口的屏障型存储，让两个 goroutine 同时进入 Dispatcher.Drain，并在两个 PendingEvents 都选中同一事件后统一放行。计数发布器稳定记录到 2 次 Publish，而条件确认只有 1 次返回成功，直接证明确认条件不能隔离发送阶段。仓库现有 TestRestartRecoversOutboxExactlyOnceLogically 只按顺序调用两次 Drain，断言计数为 1 和 0；针对 Dispatcher、Drain、PendingEvents、MarkEventPublished 的测试搜索未发现并发 worker 用例，也没有测试明确要求重复发送。全库 go test -race ./... 通过，说明这是跨组件的逻辑竞态，而不是 Go 内存数据竞争。",
+        "success_criteria": "同一数据库上的多个恢复 worker 并发处理时，一条未确认事件在同一领取周期内最多只能由一个 worker 调用 Publisher.Publish；未领取者不得先发送再依靠确认失败收敛。发布失败、worker 崩溃或租约失效后事件仍须可恢复重试，并保留现有批量顺序、稳定事件 ID、串行重启恢复和已确认事件不再发送的行为。",
+        "runtime_mechanisms": [
+          "concurrency_race",
+          "idempotency_or_duplicate_delivery",
+          "persistence_recovery_or_replay",
+          "resource_lifecycle"
+        ],
+        "affected_layers": [
+          "service_or_orchestration",
+          "persistence_or_transaction",
+          "concurrency_or_scheduler",
+          "external_observable_behavior"
+        ],
+        "state_or_resource_impact": "数据库中只有一条 outbox_events 记录且 published_at 最终只更新一次，但外部发布资源已经接收两次相同稳定 ID；对 JSONPublisher 而言会产生两行重复事件，对不自行去重的下游则可能执行两次结论通知或业务副作用。",
+        "difficulty_evidence": "第一环，判级事务在 internal/storage/conclusions.go 原子写入结论和待发布事件；第二环，main.runDispatcher 驱动多个实例各自执行 Drain，而 PendingEvents 与 MarkEventPublished 之间没有覆盖外部发送的领取原子性；第三环，两个 worker 均先产生外部副作用，之后只有数据库确认阶段收敛为一条已发布记录，造成查询状态正常但下游重复。定位和验证必须联合分析结论事务、后台 worker 调度、SQLite 条件确认与 Publisher 外部副作用的先后关系，单看任一局部分支都会误以为唯一行或条件更新已经保证单次发布。"
+      },
+      "injectionValidation": {}
+    },
+    {
+      "bugIndex": 3,
+      "bugSource": "natural",
+      "branch": "bug3_red",
+      "aliasBranch": "BUG_BASE3",
+      "commit": "ccf95cb3b32615705f166c347c1f110149805b80",
+      "sourceCommit": "8d690b84bc6a97b0eddd38b7eba683e752ede7b2",
+      "userQueryReview": "pending",
+      "discovery": {
+        "found": true,
+        "reason": "自评 5/5。缺陷违反冻结输入不可变和启动完整性校验的不变量，可在临时 SQLite 数据库中确定性触发，并会跨恢复、判级、结论查询和发布路径产生错误业务结果。",
+        "bug_id": "protocol-recovery-001",
+        "title": "恢复校验未覆盖实际参与判级的冻结观测载荷",
+        "task_subtype": "异常排查",
+        "bug_category": "other",
+        "user_query": "育种站完成重复组观测并冻结批次后，一次离线恢复演练将冻结记录中的计数载荷替换为另一份仍可解析的 JSON，但原输入摘要保持不变。服务重启仍通过就绪检查，随后调用判级接口生成了基于替换计数的等级，结论却继续携带旧输入摘要，想定位恢复校验为何没有阻止这次判级。",
+        "target_files": [
+          "internal/storage/integrity.go",
+          "internal/storage/snapshots.go",
+          "internal/storage/conclusions.go",
+          "internal/grading/engine.go"
+        ],
+        "symbols": [
+          "validateStoredDigests",
+          "scanSnapshot",
+          "Store.GradeBatch",
+          "Engine.Calculate"
+        ],
+        "failure_mechanism": "`validateStoredDigests` 只重新计算 `canonical_input` 的摘要，没有把同一冻结记录中独立保存的 `observations`、`missing_replicates`、`trigger_kind` 和 `selected_observation_ids` 与规范输入进行一致性比对；`scanSnapshot` 随后直接反序列化这些未受摘要保护的副本，`Store.GradeBatch` 又将其中的观测交给 `Engine.Calculate`。因此，只要可解析的观测副本发生漂移，启动校验仍会成功，判级引擎便会用漂移后的计数生成结论，同时沿用旧 `input_digest`，最终造成公开结论与其声称绑定的冻结输入不一致。",
+        "reproduction_evidence": "确定性场景是先通过公开流程创建规程、批次、两个观测并冻结，关闭 Store 后仅修改临时数据库中冻结快照的观测 JSON，例如把两个重复组的 `normal` 从 85 改为 5，同时保持 `canonical_input` 和 `input_digest` 不变；重新调用 `storage.Open` 时，`CheckIntegrity` 只验证原规范输入摘要，因而不会报错。之后 `GradeBatch` 从独立观测字段读到 5，计算出失败等级并写入仍带旧摘要的结论。现有 `recovery_test.go` 只覆盖未漂移数据的正常重启，`observation_concurrency_test.go` 只比较正常冻结快照在迟到写入后的摘要，均未要求接受这种不一致。",
+        "success_criteria": "恢复或读取冻结快照时必须验证所有参与判级的字段与 `canonical_input`、`input_digest` 完全一致；任一副本漂移都应使启动或判级以稳定完整性错误失败，不得写入结论或发件箱事件。未修改的数据库仍应正常恢复，合法冻结快照的摘要、排序和既有判级结果保持不变。",
+        "runtime_mechanisms": [
+          "persistence_recovery_or_replay",
+          "protocol_or_stream_integrity",
+          "cross_layer_data_flow",
+          "error_propagation_or_partial_failure"
+        ],
+        "affected_layers": [
+          "command_or_api",
+          "domain_state_machine",
+          "persistence_or_transaction",
+          "recovery_or_replay",
+          "external_observable_behavior"
+        ],
+        "state_or_resource_impact": "冻结快照中真正参与判级的观测计数与受摘要保护的规范输入发生分裂；随后持久化的不可变结论、等级、计算明细和发件箱载荷均可能基于错误计数，却继续声明原输入摘要。",
+        "difficulty_evidence": "三段因果链为：冻结事务把同一业务输入同时写入规范载荷和多个独立 JSON 字段；恢复校验只哈希规范载荷，而快照读取和判级走的是另一份字段；错误计数最终穿过判级事务、结论查询和发件箱成为公开结果。定位与验证必须联合阅读冻结序列化、启动完整性检查、快照反序列化和判级数据流，单看任一局部分支都只会看到合法的摘要校验或合法的 JSON 解码。"
+      },
+      "injectionValidation": {}
+    },
+    {
+      "bugIndex": 4,
+      "bugSource": "natural",
+      "branch": "bug4_red",
+      "aliasBranch": "BUG_BASE4",
+      "commit": "ccf95cb3b32615705f166c347c1f110149805b80",
+      "sourceCommit": "8d690b84bc6a97b0eddd38b7eba683e752ede7b2",
+      "userQueryReview": "pending",
+      "discovery": {
+        "found": true,
+        "reason": "该问题由公开 POST /v1/batches 路径直接触发，持久化幂等记录已经存在却因重放时刻变化而失效；现有测试仅覆盖同一时刻重放，没有要求截止后的相反结果。",
+        "bug_id": "state-persistence-001",
+        "title": "批次创建幂等重放在截止时间后被当前时间校验截断",
+        "task_subtype": "运行异常诊断",
+        "bug_category": "error",
+        "user_query": "育种站创建试验批时，首次 POST /v1/batches 已成功落库但客户端超时；批次截止时间过去且服务重启后，客户端用原 Idempotency-Key 和完全相同的正文重试，却收到 VALIDATION_FAILED 和 422，而不是首次创建结果。请定位这种跨重启幂等失效的原因。",
+        "target_files": [
+          "internal/storage/idempotency.go",
+          "internal/storage/batches.go",
+          "internal/app/service.go",
+          "internal/httpapi/handlers_batch.go"
+        ],
+        "symbols": [
+          "storage.CreateBatchIdempotent",
+          "storage.normalizeBatchCommand",
+          "storage.loadCommandReplay",
+          "app.Service.CreateBatch",
+          "httpapi.Server.createBatch"
+        ],
+        "failure_mechanism": "storage.CreateBatchIdempotent 在查询已持久化的重放记录之前，先调用 normalizeBatchCommand 并使用本次请求的 now 校验 deadline_at。首次创建时合法的命令在截止后重试会直接返回 VALIDATION_FAILED，执行流无法进入 loadCommandReplay；该错误再经 Service 和 HTTP 错误映射传播为 422，因此数据库中的成功批次和幂等响应虽然仍然存在，公开接口却不能重放它们。",
+        "reproduction_evidence": "使用现有 storageProtocol 创建规程，将批次 deadline_at 设为 fixedNow 加一小时，先以 fixedNow 调用 CreateBatchIdempotent 可持久化批次和幂等响应；随后以相同命令和键、但以 deadline_at 之后的时间再次调用时，源码路径会在开启事务和读取 idempotency_records 之前确定性返回 deadline must be in the future。已执行的 TestProtocolAndBatchCreateCommandsReplayPersistedResponses 只在 fixedNow 重放并通过，仓库测试中没有截止后重放的相反断言。",
+        "success_criteria": "同一创建批次作用域、Idempotency-Key 和规范化载荷在首次成功后，无论当前时间是否越过 deadline_at、进程是否重启，都应返回首次保存的批次且不新增记录；不同载荷复用同一键仍返回 IDEMPOTENCY_KEY_REUSED，全新的过期批次请求仍返回 422，原有未来截止时间校验保持不变。",
+        "runtime_mechanisms": [
+          "persistence_recovery_or_replay",
+          "idempotency_or_duplicate_delivery",
+          "cross_layer_data_flow"
+        ],
+        "affected_layers": [
+          "command_or_api",
+          "service_or_orchestration",
+          "persistence_or_transaction",
+          "recovery_or_replay",
+          "external_observable_behavior"
+        ],
+        "state_or_resource_impact": "受影响的是已经提交的 batches 行及其 idempotency_records 响应：两者保持正确且没有重复写入，但成功结果在截止后无法通过合法重试恢复，客户端会把已成功命令误判为失败。",
+        "difficulty_evidence": "第一环是 CreateBatchIdempotent 把依赖 now 的命令校验放在持久化重放查询之前；第二环是重启或延迟重试使同一请求的时间上下文变化，从而绕过已有 idempotency_records；第三环是 Service 传入当前时钟并由 HTTP 层把该提前错误公开为 422。定位和验证需要同时理解时间校验、事务重放顺序、持久化记录以及 HTTP 错误传播，不能只阅读单个校验分支。"
+      },
+      "injectionValidation": {}
+    },
+    {
+      "bugIndex": 5,
+      "bugSource": "natural",
+      "branch": "bug5_red",
+      "aliasBranch": "BUG_BASE5",
+      "commit": "ccf95cb3b32615705f166c347c1f110149805b80",
+      "sourceCommit": "8d690b84bc6a97b0eddd38b7eba683e752ede7b2",
+      "userQueryReview": "pending",
+      "discovery": {
+        "found": true,
+        "reason": "自评 4/5。生产启动恢复会在 HTTP 监听前同步发布未确认事件，而发布传输忽略取消且没有写入期限；阻塞输出端能够无限期占住启动流程和未发布事件，属于可确定验证的恢复生命周期缺陷。",
+        "bug_id": "protocol-recovery-003",
+        "title": "阻塞的 JSON 发布端可无限期卡住启动恢复",
+        "task_subtype": "运行异常诊断",
+        "bug_category": "context",
+        "user_query": "数据库留有未发布判级结论时重启服务，并把标准输出接到暂时不读取的采集管道，进程一直没有进入可用状态，`healthz` 和 `readyz` 都无法访问；即使启动流程请求取消，恢复过程仍不退出，需要定位这个启动卡死。",
+        "target_files": [
+          "internal/outbox/publishers.go",
+          "internal/outbox/dispatcher.go",
+          "cmd/server/main.go"
+        ],
+        "symbols": [
+          "JSONPublisher.Publish",
+          "Dispatcher.Drain",
+          "run"
+        ],
+        "failure_mechanism": "`JSONPublisher.Publish` 丢弃传入的 `context.Context`，并在互斥锁内同步调用 `json.Encoder.Encode` 写入任意 `io.Writer`；`Dispatcher.Drain` 对每次发布没有建立超时或其他可中断边界。生产 `run` 又在启动 HTTP 服务器之前使用 `context.Background()` 同步执行首次 Drain，因此输出管道一旦阻塞，发布调用不会返回，事件既无法确认也无法失败退出，HTTP 监听也永远不会启动，从而出现公开健康接口不可达。",
+        "reproduction_evidence": "可在不监听端口的进程内构造一个 `Write` 会阻塞的 Writer、一个待发布事件和 `JSONPublisher`，调用 `Dispatcher.Drain` 后取消传入上下文；由于发布方法完全不读取上下文，Drain 在释放 Writer 前始终不返回。生产代码进一步把这一同步 Drain 放在 `ListenAndServe` 之前，并传入永不取消的 Background。现有恢复测试使用立即返回且内存去重的 `RecordingPublisher`，只检查成功发布后的第二次 Drain，不覆盖阻塞 Writer、取消或启动顺序，也未要求相反行为。",
+        "success_criteria": "首次恢复和周期发布都必须具有可取消、可配置且有上限的发布边界；阻塞或断开的输出端应在期限内返回明确错误，未成功发布的事件保持未确认以供重试，服务启动应继续到达可用状态或明确失败退出。正常 Writer 上的逐行 JSON 格式、事件顺序以及成功写入后才确认的行为必须保留。",
+        "runtime_mechanisms": [
+          "context_cancellation",
+          "timeout_or_background_lifecycle",
+          "resource_lifecycle",
+          "persistence_recovery_or_replay"
+        ],
+        "affected_layers": [
+          "command_or_api",
+          "recovery_or_replay",
+          "transport_or_protocol",
+          "resource_lifecycle",
+          "external_observable_behavior"
+        ],
+        "state_or_resource_impact": "启动 goroutine 和标准输出写入资源被无限期占用，待发布发件箱事件始终处于未确认状态，HTTP 服务器尚未开始监听，整个服务对外不可用。",
+        "difficulty_evidence": "三段因果链为：恢复器读取持久化待发布事件并同步进入发布传输；发布传输在持锁写入时忽略取消，而调用链没有期限；该阻塞发生在 HTTP 服务器启动之前，最终表现为整个进程健康接口不可达。定位需要跨越发件箱恢复、Publisher 的 Writer 语义、context 生命周期和主程序启动顺序，单看 Dispatcher 循环或 HTTP 服务器配置都无法解释卡死。"
+      },
+      "injectionValidation": {}
+    },
+    {
+      "bugIndex": 6,
+      "bugSource": "natural",
+      "branch": "bug6_red",
+      "aliasBranch": "BUG_BASE6",
+      "commit": "23f7bb302ec369e9c5f1a42d3dc10f8351aaef6b",
+      "sourceCommit": "8d690b84bc6a97b0eddd38b7eba683e752ede7b2",
+      "userQueryReview": "pending",
+      "discovery": {
+        "found": true,
+        "reason": "事务发件箱明确持久化了 payload_digest，但恢复读取和发布确认路径从未使用它；这会让语义损坏的事件在重启后被发送并标记成功，现有恢复测试只覆盖未损坏载荷。",
+        "bug_id": "state-persistence-003",
+        "title": "发件箱恢复忽略载荷摘要并确认损坏事件",
+        "task_subtype": "安全问题定位",
+        "bug_category": "error",
+        "user_query": "判级事务已经提交，但尚未发布的结论事件正文在停机期间发生损坏，保存的 payload_digest 没有变化。服务重启后仍把损坏正文发给下游，并将该事件标记为已发布。请定位恢复链路为何没有拒绝摘要不一致的事件。",
+        "target_files": [
+          "internal/storage/outbox.go",
+          "internal/outbox/dispatcher.go",
+          "internal/storage/integrity.go"
+        ],
+        "symbols": [
+          "storage.PendingEvents",
+          "storage.MarkEventPublished",
+          "storage.validateStoredDigests",
+          "outbox.Dispatcher.Drain"
+        ],
+        "failure_mechanism": "storage.PendingEvents 虽然读取 payload_digest 和 payload，却没有重新计算摘要或返回不一致错误，启动时的 validateStoredDigests 也完全跳过 outbox_events。Dispatcher.Drain 因而把未经验证的持久化正文交给 Publisher，并在发送成功后调用 MarkEventPublished；所以语义损坏会穿过恢复边界进入下游，随后 published_at 被写入又使该事件不再重试。",
+        "reproduction_evidence": "完成冻结和 GradeBatch 后会在同一事务中得到未发布 outbox_events。关闭 Store，仅把该行 payload 改为另一段合法 JSON 而保留 payload_digest；重新 storage.Open 不会检查该行，Dispatcher.Drain 从 PendingEvents 取得正文后可向 RecordingPublisher 记录一次事件并成功设置 published_at。已执行的 TestRestartRecoversOutboxExactlyOnceLogically 使用原始载荷并通过，只断言事件 ID、发布次数和结论行数，没有校验 payload_digest，也不存在要求损坏载荷仍应发布的测试。",
+        "success_criteria": "未发布事件在进入 Publisher 前必须通过 payload 与 payload_digest 的一致性校验；不一致时不得发送、不得设置 published_at，并应保留可诊断的持久化错误状态。摘要正确的事件仍能在重启后按稳定事件 ID 完成逻辑一次发布，正常的失败重试和 attempt_count 行为不得退化。",
+        "runtime_mechanisms": [
+          "persistence_recovery_or_replay",
+          "protocol_or_stream_integrity",
+          "error_propagation_or_partial_failure",
+          "resource_lifecycle"
+        ],
+        "affected_layers": [
+          "service_or_orchestration",
+          "persistence_or_transaction",
+          "recovery_or_replay",
+          "transport_or_protocol",
+          "external_observable_behavior"
+        ],
+        "state_or_resource_impact": "受影响的是 outbox_events.payload、payload_digest 和 published_at 三者的一致性，以及下游收到的结论事件正文；损坏事件会被不可逆地确认，持久化队列随后失去重新处理或隔离该事件的机会。",
+        "difficulty_evidence": "第一环是判级事务同时写入事件正文和摘要；第二环是重启完整性校验及 PendingEvents 都忽略二者的一致性，使损坏正文进入 Dispatcher；第三环是发布成功路径继续更新 published_at，最终向下游暴露错误内容并从待处理队列移除。验证缺陷需要贯通判级事务、启动恢复、队列读取、外部发布和确认生命周期，而不是只检查一个摘要比较分支。"
+      },
+      "injectionValidation": {}
+    },
+    {
+      "bugIndex": 7,
+      "bugSource": "injected",
+      "branch": "bug7_red",
+      "aliasBranch": "BUG_BASE7",
+      "commit": "68dbfc288a8598fc68c0dcc7b8ad496eff7e1231",
+      "sourceCommit": "d0adf116e540c0d64d18b9e9132050b67a8a84a3",
+      "userQueryReview": "pending",
+      "discovery": {
+        "found": true,
+        "reason": "两状态证据成立：未修改时，FreezeBatch 在生成并插入冻结快照之前调用 batch.ValidateTransition，worker 角色会直接返回 FORBIDDEN，既没有持久化写入，事务退出时也只会回滚。已将该校验移动到 frozen_snapshots 插入之后，并把事务清理改成错误返回时提交、正常路径仍由末尾显式 Commit 完成；这样拒绝响应会新产生孤立快照。TestReviewerPermissionAndDeadlineAreEnforced 只验证领域函数返回 FORBIDDEN，不检查存储副作用；TestFakeClockDeadlineAndFrozenLateWrite 与 recovery_test.go 均使用合法 reviewer，未断言非法冻结可以留下快照。变更形成真实生产差异，gofmt 检查无差异，go test ./... 通过。",
+        "bug_id": "transaction-freeze-002",
+        "title": "冻结授权失败时错误提交导致孤立快照阻塞后续复核",
+        "task_subtype": "异常排查",
+        "bug_category": "defer",
+        "user_query": "发芽批次进入 review 后，一名 worker 误用冻结接口并收到 403；但随后 GET /v1/batches/{id}/snapshot 已能读到冻结快照，批次本身仍是 review，真正的 reviewer 再次冻结又收到 409。请排查为什么被拒绝的操作仍留下了持久化结果。",
+        "target_files": [
+          "internal/storage/snapshots.go"
+        ],
+        "symbols": [
+          "(*Store).FreezeBatch"
+        ],
+        "failure_mechanism": "在 Store.FreezeBatch 中，把 batch.ValidateTransition 从任何冻结数据写入之前移动到 frozen_snapshots 插入之后，并让该校验赋值给函数外层 err；同时把 defer rollback(tx) 改成外层 err 非空时错误调用 tx.Commit、无错误时调用 tx.Rollback，而成功末尾仍保留显式 Commit。worker 请求因此先插入完整快照，再因角色校验返回 FORBIDDEN，错误的延迟清理却提交事务；所以公开接口虽然报告拒绝，快照查询仍成功，后续合法冻结又因主键冲突失败。",
+        "reproduction_evidence": "通过公开 API 注册规程、创建批次并提交齐全观测，使批次进入 review。随后以 X-Actor-Role: worker、有效 expected_batch_version 和新 Idempotency-Key 请求 POST /v1/batches/{id}/transitions，将 target_state 设为 frozen。未修改实现返回 403，GET /snapshot 返回 404，合法 reviewer 随后可以冻结成功；注入后首次请求仍返回 403，但 GET /snapshot 返回 200，而 GET /v1/batches/{id} 仍显示 review 和原版本。合法 reviewer 再次冻结时，插入同一 batch_id 的快照触发冲突并返回 409，可确定观察到状态与冻结资源分裂。",
+        "success_criteria": "任何冻结授权、状态或截止校验失败都必须发生在首次持久化写入之前，且所有错误返回只能回滚事务；被拒绝请求后，批次状态、版本、迁移审计、冻结快照和幂等记录必须全部不变。合法 reviewer 的冻结仍应在单个事务内原子写入快照、状态迁移、审计和重放响应，重复同一幂等请求仍返回首次结果。",
+        "runtime_mechanisms": [
+          "transaction_atomicity",
+          "error_propagation_or_partial_failure",
+          "state_machine_transition",
+          "persistence_recovery_or_replay"
+        ],
+        "affected_layers": [
+          "command_or_api",
+          "domain_state_machine",
+          "persistence_or_transaction",
+          "external_observable_behavior"
+        ],
+        "state_or_resource_impact": "frozen_snapshots 会出现一个已提交的孤立行，但 batches.state、batches.version、batch_transitions 和 idempotency_records 没有对应冻结结果；该快照占用 batch_id 主键，使后续合法冻结无法完成。",
+        "difficulty_evidence": "第一环，冻结流程在角色和状态校验前写入由当前观测生成的快照；第二环，校验错误沿调用栈返回时，反向的 defer 清理把本应回滚的事务提交，而批次更新、审计和幂等写入尚未执行；第三环，公开请求表现为 403，但快照查询返回数据，真正复核又因持久化主键冲突得到 409。定位必须联合分析处理器的 Frozen 分派、领域授权、事务内写入顺序、Go defer 时机和 SQLite 唯一约束，单看 403 分支或快照 INSERT 都不能解释拒绝后为何留下资源。"
+      },
+      "injectionValidation": {
+        "files": [
+          "internal/storage/snapshots.go"
+        ],
+        "changedLines": 15,
+        "reviewRequired": false,
+        "reviewReasons": []
+      }
+    },
+    {
+      "bugIndex": 8,
+      "bugSource": "injected",
+      "branch": "bug8_red",
+      "aliasBranch": "BUG_BASE8",
+      "commit": "7eff22ee94dbb2353afd026e99ac0947d6d46f8e",
+      "sourceCommit": "fc2dd539c33d4d0c1831c35a24e88adfee96af12",
+      "userQueryReview": "pending",
+      "discovery": {
+        "found": true,
+        "reason": "两状态证据成立：未修改时，observation.Validate 对任何非 collecting 状态先返回 LATE_REVISION 或 INVALID_STATE_TRANSITION，SubmitObservation 的条件更新又要求数据库行仍为 collecting；领域校验和事务条件更新共同阻止冻结后追加版本。拟修改这两个精确防线：在 Validate 中允许 frozen 继续通过其余业务校验，并在 SubmitObservation 的批次条件更新中使用已读取的 currentBatch.State 作为期望状态。这样冻结批次会新追加观测并被写回 collecting 或 review，当前 main 没有该行为。定向测试只认可冻结后拒绝和快照不变，没有断言冻结后写入成功。",
+        "bug_id": "bug-008",
+        "title": "冻结状态的双重写屏障被削弱后观测可倒灌",
+        "task_subtype": "异常排查",
+        "bug_category": "error",
+        "user_query": "一个批次在复核员冻结后，检验员仍能通过 PUT /v1/batches/{id}/replicates/{replicate}/observations 提交修订；随后当前观测历史多出新版本，GET 批次状态还从 frozen 退回了采集流程，但冻结快照仍是旧输入。请排查这次状态倒退和数据分叉。",
+        "target_files": [
+          "internal/observation/validate.go",
+          "internal/storage/observations.go"
+        ],
+        "symbols": [
+          "observation.Validate",
+          "(*Store).SubmitObservation"
+        ],
+        "failure_mechanism": "在 observation.Validate 中缩小非采集状态拒绝范围，使 frozen 状态继续执行授权、日次和计数校验；同时把 SubmitObservation 条件更新所要求的数据库状态从固定 collecting 改为事务开始时读取的 currentBatch.State。两道屏障同时失效后，冻结批次可成功插入新的 observation_versions 行，随后聚合逻辑又把 batches.state 写成 collecting 或 review，因此公开观测接口出现冻结后的新版本，批次接口出现状态倒退，而 frozen_snapshots 仍保存旧版本。",
+        "reproduction_evidence": "经公开 API 创建含两个必需重复组的批次，提交两组观测使其进入 review，再由 reviewer 冻结并记录 GET /snapshot 返回的 input_digest。截止前使用冻结后的 expected_batch_version 和当前 expected_observation_version 修订其中一组。未修改实现返回 409 与 LATE_REVISION，历史、批次状态和快照均不变；注入后修订返回成功，history 增加版本，GET /v1/batches/{id} 不再是 frozen，而再次读取 snapshot 仍返回原 input_digest，可直接看到事实来源与冻结输入分叉。",
+        "success_criteria": "冻结完成后，所有新观测和修订都必须在插入 observation_versions 之前被拒绝；即使并发请求已读取旧状态，事务条件更新也必须只允许 collecting 行。保留行为包括授权、样本守恒、日次、乐观版本和幂等校验，以及冻结快照和历史观测在拒绝请求后完全不变。",
+        "runtime_mechanisms": [
+          "state_machine_transition",
+          "transaction_atomicity",
+          "persistence_recovery_or_replay"
+        ],
+        "affected_layers": [
+          "command_or_api",
+          "domain_state_machine",
+          "persistence_or_transaction",
+          "recovery_or_replay",
+          "external_observable_behavior"
+        ],
+        "state_or_resource_impact": "错误会追加冻结后的 observation_versions 持久化版本，改变 batches.state、version 和 review_reason，同时使 frozen_snapshots.selected_observation_ids、canonical_input 与当前观测事实不再一致。",
+        "difficulty_evidence": "第一环，领域状态校验放行 frozen 请求且事务条件更新接受读取到的冻结状态；第二环，同一事务先追加观测版本，再由到齐聚合把批次写回 collecting 或 review，而既有冻结快照不会随之更新；第三环，公开批次、观测历史和快照接口返回三组互相矛盾的数据。验证必须贯穿领域校验、SQLite 事务条件更新、聚合状态机和不可变快照读取，单看某一个状态判断无法证明持久化分叉。"
+      },
+      "injectionValidation": {
+        "files": [
+          "internal/observation/validate.go",
+          "internal/storage/observations.go"
+        ],
+        "changedLines": 6,
+        "reviewRequired": false,
+        "reviewReasons": []
+      }
+    },
+    {
+      "bugIndex": 9,
+      "bugSource": "injected",
+      "branch": "bug9_red",
+      "aliasBranch": "BUG_BASE9",
+      "commit": "71a65b958496df252040ac8c8474f2688672076f",
+      "sourceCommit": "dbfa0f6dc3eda07aab4f87a60e0c50cd1838b08e",
+      "userQueryReview": "pending",
+      "discovery": {
+        "found": true,
+        "reason": "两状态证据成立：未修改时，putObservation 把 request.Context() 原样传给 Service 和 Store；已取消请求会使 BeginTx 或后续 ExecContext 失败，defer rollback 保证 observation_versions、批次聚合和幂等记录均不提交。已仅在公开观测处理器中改用 context.Background()，使存储事务脱离客户端生命周期；取消后的有效请求会新产生持久化观测。针对相关测试进行符号搜索，没有测试要求已取消的公开 PUT 继续成功；现有观测并发测试均使用未取消的 context.Background()，其正常行为不受影响。变更形成真实生产差异，gofmt 检查无差异，go test ./... 通过。",
+        "bug_id": "context-observation-002",
+        "title": "观测接口脱离请求上下文后客户端取消仍会提交事务",
+        "task_subtype": "运行异常诊断",
+        "bug_category": "context",
+        "user_query": "检验终端向 PUT /v1/batches/{id}/replicates/1/observations 提交计数后立即取消了超时请求，客户端没有收到成功响应；稍后查询批次却发现该观测已经存在，单重复组批次还进入了 review。请定位为什么请求取消没有终止这次写入。",
+        "target_files": [
+          "internal/httpapi/handlers_observation.go"
+        ],
+        "symbols": [
+          "(*Server).putObservation"
+        ],
+        "failure_mechanism": "在 httpapi.Server.putObservation 中，把调用 Service.SubmitObservation 时传入的 request.Context() 改为 context.Background()。HTTP 连接取消信号因此无法经过 Service 传播到 Store.SubmitObservation 的 BeginTx、查询和 ExecContext；存储层会继续插入 observation_versions、执行批次到齐聚合并写入幂等记录，最终提交事务，所以客户端已经取消请求后，后续公开查询仍能看到观测和状态变化。",
+        "reproduction_evidence": "使用公开路由注册只要求一个重复组的规程并创建 collecting 批次，然后构造正文、X-Inspector-ID、Idempotency-Key 和正确乐观版本均有效的 PUT 请求，在进入处理器时取消该请求上下文。未修改实现把取消传至 SQLite，写入失败并回滚；随后 GET /observations 返回空集合，GET /v1/batches/{id} 仍为 collecting。注入后相同请求脱离取消上下文完成提交，后续两个 GET 分别返回版本 1 的观测和 review 状态。该场景可通过生产 Router 的 httptest 调用确定复现，不依赖休眠或调度竞争。",
+        "success_criteria": "观测请求的取消和期限必须贯穿 HTTP、Service 与整个 SQLite 事务；只要请求在提交前被取消，就不得新增 observation_versions、不得推进批次状态或版本，也不得保存幂等成功响应。未取消请求仍须保留授权、计数守恒、乐观版本、到齐进入 review、修订历史和成功幂等重放行为。",
+        "runtime_mechanisms": [
+          "context_cancellation",
+          "transaction_atomicity",
+          "cross_layer_data_flow",
+          "error_propagation_or_partial_failure"
+        ],
+        "affected_layers": [
+          "command_or_api",
+          "service_or_orchestration",
+          "persistence_or_transaction",
+          "external_observable_behavior"
+        ],
+        "state_or_resource_impact": "客户端已放弃的请求仍会持久化 observation_versions 行，并可能改变 batches.state、version、review_reason，追加 complete 迁移和 idempotency_records 成功响应；客户端视角与数据库事实发生分叉。",
+        "difficulty_evidence": "第一环，HTTP 处理器把请求上下文替换为永不取消的 Background；第二环，取消信号无法到达 Service 后面的 SQLite 事务，观测插入、到齐聚合、状态迁移和幂等记录继续执行并提交；第三环，原客户端没有成功结果，后续 GET 却显示新观测和 review 状态。定位与验证需要追踪 net/http 的取消语义、跨层 context 传递、事务回滚边界以及观测驱动的批次聚合，不能只阅读某条 INSERT 或一个错误映射分支。"
+      },
+      "injectionValidation": {
+        "files": [
+          "internal/httpapi/handlers_observation.go"
+        ],
+        "changedLines": 3,
+        "reviewRequired": false,
+        "reviewReasons": []
+      }
+    },
+    {
+      "bugIndex": 10,
+      "bugSource": "injected",
+      "branch": "bug10_red",
+      "aliasBranch": "BUG_BASE10",
+      "commit": "8fba1b9bc1fff7746268e55565a19fb8cd95d1dd",
+      "sourceCommit": "f57c308877cb47610dfc9d316c602715bda69266",
+      "userQueryReview": "pending",
+      "discovery": {
+        "found": true,
+        "reason": "两状态证据成立：未修改时，Dispatcher.Drain 必须先等待 Publisher.Publish 成功，随后才调用 MarkEventPublished；发布失败只增加 attempt_count，published_at 保持为空，重启后 PendingEvents 能重新取得事件。已把 MarkEventPublished 及 acknowledged 计数块移动到 Publish 之前，并在随后发布失败时沿用现有失败返回路径；这会新引入未送达即确认的事件丢失，当前 main 原本不存在。recovery 测试只覆盖成功发布后的单次确认，没有断言失败发布可以被标为 published。变更形成真实生产差异，且 gofmt 检查无差异、go test ./... 通过。",
+        "bug_id": "bug-010",
+        "title": "发件箱在实际发布前确认导致失败事件无法重放",
+        "task_subtype": "报错原因分析",
+        "bug_category": "defer",
+        "user_query": "批次判级成功后，结论发布器第一次写出失败；服务重启后 GET /v1/batches/{id}/conclusion 却显示 published=true，后续调度也不再输出这条 inspection.concluded 事件。数据库中的结论仍在且没有重复行，请分析为什么恢复流程没有重试未送达事件。",
+        "target_files": [
+          "internal/outbox/dispatcher.go"
+        ],
+        "symbols": [
+          "outbox.Dispatcher.Drain"
+        ],
+        "failure_mechanism": "在 Dispatcher.Drain 的事件循环中，把 MarkEventPublished 和 acknowledged 计数处理移动到 Publisher.Publish 之前。数据库会先写 published_at，再尝试外部发布；一旦 Publisher 返回错误，现有 MarkEventFailed 因 published_at 已非空而无法保留待重试状态，所以下次启动的 PendingEvents 查询不会再返回该事件，最终导致 conclusion 接口报告已发布但公开发布流从未收到载荷。",
+        "reproduction_evidence": "按公开流程创建、冻结并判级一个批次，使结论事务同时产生 inspection.concluded 发件箱事件。让文档化 Publisher 第一次确定性返回错误，调用一次 Drain 后关闭并重新打开同一数据库，再换成可记录成功 Publisher 调用 Drain。未修改实现第一次保持 published_at 为空，重启后第二次发布同一稳定事件 ID 且 conclusion.Published 变为 true；注入后第一次失败前已确认，第二次 Drain 返回 0、记录器没有事件，而 GET /conclusion 显示 Published=true。",
+        "success_criteria": "发件箱事件只能在 Publisher.Publish 成功返回后设置 published_at；发布失败必须保留为 PendingEvents 可恢复记录并增加尝试次数。重启后应使用同一事件 ID 重试，成功确认后再次 Drain 不得重复发送，既有结论行、载荷和稳定去重标识保持不变。",
+        "runtime_mechanisms": [
+          "error_propagation_or_partial_failure",
+          "persistence_recovery_or_replay",
+          "idempotency_or_duplicate_delivery",
+          "resource_lifecycle"
+        ],
+        "affected_layers": [
+          "service_or_orchestration",
+          "persistence_or_transaction",
+          "recovery_or_replay",
+          "resource_lifecycle",
+          "external_observable_behavior"
+        ],
+        "state_or_resource_impact": "受影响的是 outbox_events.published_at、attempt_count 和待发布集合，以及外部发布流实际收到的稳定事件 ID；数据库会错误记录已确认，而发布资源并未成功接收载荷。",
+        "difficulty_evidence": "第一环，Dispatcher 在调用 Publisher 前提前持久化 published_at；第二环，发布错误经过 MarkEventFailed 时因条件更新不再匹配，重启扫描又按 published_at IS NULL 排除该事件；第三环，外部流永久缺少 inspection.concluded，而结论查询却显示 Published=true。定位需要联合分析调用顺序、失败分支、数据库条件更新和进程重启扫描，单看发布错误返回或单次 Drain 都无法解释事件为何永久消失。"
+      },
+      "injectionValidation": {
+        "files": [
+          "internal/outbox/dispatcher.go"
+        ],
+        "changedLines": 8,
+        "reviewRequired": false,
+        "reviewReasons": []
+      }
+    }
+  ]
+}
